@@ -545,12 +545,23 @@ fun ImageViewer(
                         val target = if (committed) dir else 0f
                         if (target != 0f) state.onPageTurn?.runCatching { invoke() }
 
+                        // Keep the settle spring from kicking away from its target or overshooting
+                        // past 0 into the opposite page's transition.
+                        val settleVelocity = if ((target - state.pageOffset) * initialVelocity > 0f) {
+                            initialVelocity
+                        } else {
+                            0f
+                        }
+
                         state.animationJob = scope.launch {
                             val anim = Animatable(state.pageOffset)
-                            anim.updateBounds(lowerBound = -1f, upperBound = 1f)
+                            anim.updateBounds(
+                                lowerBound = if (dir > 0f) 0f else -1f,
+                                upperBound = if (dir < 0f) 0f else 1f,
+                            )
                             anim.animateTo(
                                 target,
-                                initialVelocity = initialVelocity,
+                                initialVelocity = settleVelocity,
                                 animationSpec = spring(
                                     stiffness = Spring.StiffnessMediumLow,
                                     visibilityThreshold = 0.002f

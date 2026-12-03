@@ -269,11 +269,8 @@ object TransitionCurl : Transition() {
                 } else {
                     val rDrag = abs(release).coerceIn(0f, 1f)
                     val tRelease = turnProgress(release, aIsPage1)
-                    val settleEnd = min(0.04f, 0.5f * tRelease)
                     val envelope = when {
-                        t <= tRelease -> if (tRelease > 1e-4f) {
-                            smoothstep((t - settleEnd) / (tRelease - settleEnd))
-                        } else 0f
+                        t <= tRelease -> if (tRelease > 1e-4f) t / tRelease else 0f
                         else -> if (tRelease < 1f - 1e-4f) (1f - t) / (1f - tRelease) else 0f
                     }
                     fingerDy * smoothstep(rDrag / 0.06f) * envelope
@@ -285,9 +282,9 @@ object TransitionCurl : Transition() {
             // while leaving mid-turn vertical tracking free across all grab zones.
             val dxEdge = sx2 - px
             val span = if (dy < 0f) sy2 - gy else gy - sy1
-            val cornerCap = if (span > 1e-4f) min(dxEdge, dxEdge * dxEdge / (2.2f * span)) else dxEdge
+            val cornerCap = if (span > 1e-4f) min(dxEdge, dxEdge * dxEdge / (2f * span)) else dxEdge
             val clamped = if (cornerCap > 1e-5f) cornerCap * tanh(dy / cornerCap) else 0f
-            dy = clamped + (dy - clamped) * smoothstep((t - 0.04f) / 0.14f)
+            dy = clamped + (dy - clamped) * smoothstep(t / 0.2f)
         }
 
         val p0x = sx2
