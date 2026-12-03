@@ -278,13 +278,15 @@ object TransitionCurl : Transition() {
             }
         }
         if (!gesture.auto) {
-            // Keep the fold line from stranding an outer corner past sx2 as dx -> 0,
-            // while leaving mid-turn vertical tracking free across all grab zones.
+            // Damp fold tilt at small dx so vertical finger movement doesn't whip the corners,
+            // and tighten the cap near t = 0 so an outer corner can't strand past sx2.
             val dxEdge = sx2 - px
+            dy *= dxEdge / (dxEdge + 0.25f * width)
             val span = if (dy < 0f) sy2 - gy else gy - sy1
-            val cornerCap = if (span > 1e-4f) min(dxEdge, dxEdge * dxEdge / (2f * span)) else dxEdge
-            val clamped = if (cornerCap > 1e-5f) cornerCap * tanh(dy / cornerCap) else 0f
-            dy = clamped + (dy - clamped) * smoothstep(t / 0.2f)
+            val angleCap = 0.7f * dxEdge
+            val edgeCap = if (span > 1e-4f) min(angleCap, dxEdge * dxEdge / (2f * span)) else angleCap
+            val cap = edgeCap + (angleCap - edgeCap) * smoothstep(t / 0.2f)
+            dy = if (cap > 1e-5f) cap * tanh(dy / cap) else 0f
         }
 
         val p0x = sx2

@@ -538,30 +538,24 @@ fun ImageViewer(
                         val committed = when {
                             !canTurn || flickingOpposite -> false
                             forwardVelocity > 300f * dp -> true
-                            forwardDragPx > 48f * dp && forwardVelocity > minFlingVelocity -> true
-                            forwardOffset > 0.25f -> true
+                            forwardDragPx > 64f * dp && forwardVelocity > minFlingVelocity * 1.5f -> true
+                            forwardOffset > 0.30f -> true
                             else -> false
                         }
                         val target = if (committed) dir else 0f
                         if (target != 0f) state.onPageTurn?.runCatching { invoke() }
 
-                        // Keep the settle spring from kicking away from its target or overshooting
-                        // past 0 into the opposite page's transition.
-                        val settleVelocity = if ((target - state.pageOffset) * initialVelocity > 0f) {
-                            initialVelocity
-                        } else {
-                            0f
-                        }
-
                         state.animationJob = scope.launch {
                             val anim = Animatable(state.pageOffset)
+                            // Bound to the active side of 0 so a fast cancel-back spring cannot
+                            // overshoot into the opposite page's transition.
                             anim.updateBounds(
                                 lowerBound = if (dir > 0f) 0f else -1f,
                                 upperBound = if (dir < 0f) 0f else 1f,
                             )
                             anim.animateTo(
                                 target,
-                                initialVelocity = settleVelocity,
+                                initialVelocity = initialVelocity,
                                 animationSpec = spring(
                                     stiffness = Spring.StiffnessMediumLow,
                                     visibilityThreshold = 0.002f
