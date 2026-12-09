@@ -256,6 +256,7 @@ object TransitionCurl : Transition() {
         if (sheet.y2 - grab < CORNER_SNAP * height) grab = sheet.y2
         val gy = grab * aspect
 
+        val dxEdge = sx2 - px
         val drag = abs(frac).coerceIn(0f, 1f)
         val fingerDy = (pos2.y - pos1.y) / dst.height * aspect
         var dy = when {
@@ -271,19 +272,27 @@ object TransitionCurl : Transition() {
                     val tRelease = turnProgress(release, aIsPage1)
                     val envelope = when {
                         t <= tRelease -> if (tRelease > 1e-4f) t / tRelease else 0f
-                        else -> if (tRelease < 1f - 1e-4f) (1f - t) / (1f - tRelease) else 0f
+                        tRelease < 1f - 1e-4f -> {
+                            // Carry the hand's diagonal slope across the turn instead of snapping
+                            // the fold vertical mid-turn and letting the opposite corner take over.
+                            val u = (t - tRelease) / (1f - tRelease)
+                            val dxRelease = travel * (pace * tRelease + (1f - pace) * tRelease * tRelease)
+                            (dxEdge / max(dxRelease, 1e-4f)) * (1f - smoothstep(u))
+                        }
+                        else -> 0f
                     }
                     fingerDy * smoothstep(rDrag / 0.06f) * envelope
                 }
             }
         }
         if (!gesture.auto) {
-            // Damp fold tilt at small dx so vertical finger movement doesn't whip the corners,
-            // and tighten the cap near t = 0 so an outer corner can't strand past sx2.
-            val dxEdge = sx2 - px
-            dy *= dxEdge / (dxEdge + 0.25f * width)
+            // Keep the grabbed point within the sheet's height so drifting past a corner edge
+            // can't flip the fold onto the opposite corner; damp tilt by the far corner's lever
+            // arm and tighten the cap near t = 0 so no outer corner strands past sx2.
+            dy = dy.coerceIn(sy1 - gy, sy2 - gy)
             val span = if (dy < 0f) sy2 - gy else gy - sy1
-            val angleCap = 0.7f * dxEdge
+            dy *= dxEdge / (dxEdge + 0.25f * span)
+            val angleCap = 1.15f * dxEdge
             val edgeCap = if (span > 1e-4f) min(angleCap, dxEdge * dxEdge / (2f * span)) else angleCap
             val cap = edgeCap + (angleCap - edgeCap) * smoothstep(t / 0.2f)
             dy = if (cap > 1e-5f) cap * tanh(dy / cap) else 0f
