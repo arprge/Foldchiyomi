@@ -52,7 +52,7 @@ object TransitionCurl : Transition() {
     private const val UNIFORM_SIZE = 96
 
     /** Curl radius at its largest, as a fraction of the sheet's width. */
-    private const val RADIUS = 0.085f
+    private const val RADIUS = 0.095f
 
     /** How close to the top or bottom a grab counts as taking the corner itself. */
     private const val CORNER_SNAP = 0.14f
@@ -61,7 +61,7 @@ object TransitionCurl : Transition() {
     private const val AUTO_LIFT = 0.16f
 
     /** Subtle inward corner bias so grabbing near the top or bottom peels that corner first. */
-    private const val CORNER_BIAS = 0.18f
+    private const val CORNER_BIAS = 0.12f
 
     /** Paper for a face with nothing printed on it, when the page names no colour of its own. */
     private const val PAPER = 0xFFFAFAF7.toInt()
@@ -245,6 +245,8 @@ object TransitionCurl : Transition() {
         val sy1 = sheet.y1 * aspect
         val sy2 = sheet.y2 * aspect
         val width = sx2 - sx1
+        val sheetHeight = max(sy2 - sy1, 1e-4f)
+        val maxSlope = min(0.65f, 0.70f * width / sheetHeight)
 
         // Turned over is the outer edge mirrored across the hinge, two sheet widths off. A leaf of a
         // spread is about half the surface, so that is the finger's own travel; a single page
@@ -276,7 +278,7 @@ object TransitionCurl : Transition() {
                 // and tighten the cap near t = 0 so an outer corner can't strand past sx2.
                 dy *= dxEdgeAt / (dxEdgeAt + 0.25f * width)
                 val span = if (dy < 0f) sy2 - gy else gy - sy1
-                val angleCap = 0.7f * dxEdgeAt
+                val angleCap = maxSlope * dxEdgeAt
                 val edgeCap = if (span > 1e-4f) {
                     min(angleCap, dxEdgeAt * dxEdgeAt / (2f * span))
                 } else {
@@ -318,18 +320,18 @@ object TransitionCurl : Transition() {
         val tRelease = if (releasedSameSide) turnProgress(release, aIsPage1) else 0f
 
         // On a single page, the turned sheet exits the screen rather than landing beside a spine.
-        // Keep the fold's release angle constant and glide it off-screen along the hand's diagonal
-        // instead of straightening back to vertical and sweeping the opposite edge across.
+        // Glide off-screen along the release diagonal, relaxing only halfway toward vertical so
+        // the corner stays true to the hand's direction without racing the bottom edge off-screen.
         val fold = FloatArray(5)
         if (!sheet.dual && releasedSameSide && t > tRelease && tRelease < 1f - 1e-4f) {
             val rDrag = abs(release).coerceIn(0f, 1f)
             if (solveFold(tRelease, fingerDy * smoothstep(rDrag / 0.06f), fold)) {
                 val mx0 = fold[0]
                 val my0 = fold[1]
-                val nx = fold[2]
-                val ny = fold[3]
+                val nx0 = fold[2]
+                val ny0 = fold[3]
                 val dist0 = fold[4]
-                val cRel = mx0 * nx + my0 * ny
+                val cRel0 = mx0 * nx0 + my0 * ny0
 
                 val eps = 1e-3f
                 val tPrev = max(0f, tRelease - eps)
@@ -337,30 +339,37 @@ object TransitionCurl : Transition() {
                 val dcDtHeld = if (tRelease > eps &&
                     solveFold(tPrev, fingerDy * smoothstep(dragPrev / 0.06f), fold)
                 ) {
-                    val cPrev = fold[0] * nx + fold[1] * ny
-                    min(0f, (cRel - cPrev) / (tRelease - tPrev))
+                    val cPrev = fold[0] * nx0 + fold[1] * ny0
+                    min(0f, (cRel0 - cPrev) / (tRelease - tPrev))
                 } else {
-                    -width * (pace + 2f * (1f - pace) * tRelease) * nx
+                    -width * (pace + 2f * (1f - pace) * tRelease) * nx0
                 }
+
+                val u = ((t - tRelease) / (1f - tRelease)).coerceIn(0f, 1f)
+                val nyEnd = ny0 * 0.5f
+                val nxEnd = sqrt(max(1f - nyEnd * nyEnd, 1e-6f))
+                val ny = ny0 * (1f - 0.5f * u * u)
+                val nx = sqrt(max(1f - ny * ny, 1e-6f))
 
                 val rRelScale = 1f - smoothstep((tRelease - 0.8f) / 0.2f)
                 val rMax = RADIUS * max(width, 0.3f) * rRelScale
                 val backMax = PI.toFloat() * rMax * 0.5f
-                val dSheetMin = sx1 * nx + (if (ny < 0f) sy2 else sy1) * ny
-                val dScreenMin = (if (ny < 0f) aspect else 0f) * ny
+                val dSheetMinEnd = sx1 * nxEnd + (if (nyEnd < 0f) sy2 else sy1) * nyEnd
+                val dScreenMinEnd = (if (nyEnd < 0f) aspect else 0f) * nyEnd
                 val cEnd = min(
-                    dSheetMin - backMax - 0.035f,
-                    0.5f * (dSheetMin + dScreenMin) - 0.04f,
+                    dSheetMinEnd - backMax - 0.035f,
+                    0.5f * (dSheetMinEnd + dScreenMinEnd) - 0.04f,
                 )
 
-                val shift = if (cRel <= cEnd) {
+                val cRelAtEnd = mx0 * nxEnd + my0 * nyEnd
+                val totalShift = min(0f, cEnd - cRelAtEnd)
+                val shift = if (totalShift >= 0f) {
                     0f
                 } else {
-                    val u = ((t - tRelease) / (1f - tRelease)).coerceIn(0f, 1f)
-                    val s0 = ((-dcDtHeld) * (1f - tRelease) / max(cRel - cEnd, 1e-4f))
+                    val s0 = ((-dcDtHeld) * (1f - tRelease) / max(-totalShift, 1e-4f))
                         .coerceIn(0.15f, 1.5f)
                     val fu = s0 * u + (1f - s0) * u * u
-                    (cEnd - cRel) * fu
+                    totalShift * fu
                 }
 
                 val mx = mx0 + nx * shift
