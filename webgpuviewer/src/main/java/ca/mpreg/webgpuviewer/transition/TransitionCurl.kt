@@ -60,6 +60,9 @@ object TransitionCurl : Transition() {
     /** How far a tap-driven turn lifts its corner, as a fraction of the sheet's height. */
     private const val AUTO_LIFT = 0.16f
 
+    /** Subtle inward corner bias so grabbing near the top or bottom peels that corner first. */
+    private const val CORNER_BIAS = 0.14f
+
     /** Paper for a face with nothing printed on it, when the page names no colour of its own. */
     private const val PAPER = 0xFFFAFAF7.toInt()
 
@@ -248,7 +251,8 @@ object TransitionCurl : Transition() {
         val travel = 2f * width
         val pace = min(1f, 1f / travel)
         val eased = pace * t + (1f - pace) * t * t
-        val px = sx2 - travel * eased
+        val dxEdge = travel * eased
+        val px = sx2 - dxEdge
 
         val height = sheet.y2 - sheet.y1
         var grab = if (gesture.auto) sheet.y2 else (pos1.y / dst.height).coerceIn(sheet.y1, sheet.y2)
@@ -256,7 +260,6 @@ object TransitionCurl : Transition() {
         if (sheet.y2 - grab < CORNER_SNAP * height) grab = sheet.y2
         val gy = grab * aspect
 
-        val dxEdge = sx2 - px
         val drag = abs(frac).coerceIn(0f, 1f)
         val fingerDy = (pos2.y - pos1.y) / dst.height * aspect
         var dy = when {
@@ -270,14 +273,15 @@ object TransitionCurl : Transition() {
                 } else {
                     val rDrag = abs(release).coerceIn(0f, 1f)
                     val tRelease = turnProgress(release, aIsPage1)
+                    val easedRelease = pace * tRelease + (1f - pace) * tRelease * tRelease
                     val envelope = when {
-                        t <= tRelease -> if (tRelease > 1e-4f) t / tRelease else 0f
-                        tRelease < 1f - 1e-4f -> {
+                        t <= tRelease -> if (tRelease > 1e-4f) eased / max(easedRelease, 1e-4f) else 0f
+                        tRelease > 1e-4f && tRelease < 1f - 1e-4f -> {
                             // Carry the hand's diagonal slope across the turn instead of snapping
                             // the fold vertical mid-turn and letting the opposite corner take over.
                             val u = (t - tRelease) / (1f - tRelease)
-                            val dxRelease = travel * (pace * tRelease + (1f - pace) * tRelease * tRelease)
-                            (dxEdge / max(dxRelease, 1e-4f)) * (1f - smoothstep(u))
+                            val dxRelease = travel * easedRelease
+                            min(dxEdge / max(dxRelease, 1e-4f), 3f) * (1f - smoothstep(u))
                         }
                         else -> 0f
                     }
@@ -286,11 +290,13 @@ object TransitionCurl : Transition() {
             }
         }
         if (!gesture.auto) {
-            // Keep the grabbed point within the sheet's height so drifting past a corner edge
-            // can't flip the fold onto the opposite corner; damp tilt by the far corner's lever
-            // arm and tighten the cap near t = 0 so no outer corner strands past sx2.
-            dy = dy.coerceIn(sy1 - gy, sy2 - gy)
+            // Subtle inward peel bias near top/bottom grabs so natural thumb arcs don't flip
+            // the curl onto the opposite corner, clamped to the sheet's vertical span.
+            val midY = (sy1 + sy2) * 0.5f
+            dy = (dy + CORNER_BIAS * (midY - gy) * sin(PI * t).toFloat()).coerceIn(sy1 - gy, sy2 - gy)
             val span = if (dy < 0f) sy2 - gy else gy - sy1
+            // Damp fold tilt by the far corner's lever arm, and tighten the soft cap near t = 0
+            // so no outer corner can strand past sx2 as the sheet flattens.
             dy *= dxEdge / (dxEdge + 0.25f * span)
             val angleCap = 1.15f * dxEdge
             val edgeCap = if (span > 1e-4f) min(angleCap, dxEdge * dxEdge / (2f * span)) else angleCap
@@ -326,9 +332,11 @@ object TransitionCurl : Transition() {
         }
         val nx = dx / dist
         val ny = dyc / dist
-        // Rolled tightest never: large enough to read as paper, small enough to land flat.
+        // Keep full roll volume until the cylinder reaches the spine, then unroll flat against it
+        // (pi * r <= remaining travel keeps the fold axis at or right of the hinge).
+        val remaining = max(travel - dxEdge, 0f)
         val radius = max(
-            min(RADIUS * max(width, 0.3f), dist * 0.2f) * (1f - smoothstep((t - 0.8f) / 0.2f)),
+            min(min(RADIUS * max(width, 0.3f), dist * 0.22f), remaining / PI.toFloat()),
             1e-4f,
         )
         val mx = (p0x + cx) * 0.5f
