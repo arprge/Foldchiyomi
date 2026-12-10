@@ -33,14 +33,12 @@ import androidx.compose.ui.util.fastForEach
 import ca.mpreg.webgpuviewer.NormalMotionDurationScale
 import ca.mpreg.webgpuviewer.RequestMaxRefreshRate
 import ca.mpreg.webgpuviewer.orZero
-import ca.mpreg.webgpuviewer.transition.TransitionCurl
 import ca.mpreg.webgpuviewer.waitForCleanUp
 import ca.mpreg.webgpuviewer.waitForDown
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.min
 import kotlin.math.pow
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -518,30 +516,34 @@ fun ImageViewer(
                         val releaseVelocity = if (paused) 0f else axisVelocity
                         val initialVelocity = releaseVelocity / axisSize
 
-                        // Project where the drag would coast in physical dp so slow reading turns
-                        // and quick flicks feel consistent across phones, foldables, and vertical mode.
+                        // Thresholds in dp rather than screen widths so wide foldables and tall
+                        // vertical viewports match a phone's feel, and a slow reading drag turns
+                        // the page instead of snapping back once it has clearly committed.
                         val dp = density.density
                         val dir = when {
                             state.pageOffset > 0f -> 1f
                             state.pageOffset < 0f -> -1f
                             else -> 0f
                         }
+                        val forwardOffset = abs(state.pageOffset)
+                        val forwardVelocity = releaseVelocity * dir
+                        val forwardDragPx = forwardOffset * axisSize
+
                         val canTurn = when {
                             dir > 0f -> state.haveNext
                             dir < 0f -> state.havePrev
                             else -> false
                         }
-                        val dragDp = abs(state.pageOffset) * axisSize / dp
-                        val forwardVelocityDp = releaseVelocity * dir / dp
-                        val axisDp = axisSize / dp
-                        val projectedDp = dragDp + forwardVelocityDp * 0.40f
-                        val commitThresholdDp = min(0.30f * axisDp, 130f)
-                        val committed = canTurn && forwardVelocityDp >= -150f && projectedDp > commitThresholdDp
+                        val flickingOpposite = forwardVelocity < -120f * dp
+                        val committed = when {
+                            !canTurn || flickingOpposite -> false
+                            forwardVelocity > 300f * dp -> true
+                            forwardDragPx > 64f * dp && forwardVelocity > minFlingVelocity * 1.5f -> true
+                            forwardOffset > 0.30f -> true
+                            else -> false
+                        }
                         val target = if (committed) dir else 0f
                         if (target != 0f) state.onPageTurn?.runCatching { invoke() }
-
-                        val settleStiffness =
-                            if (state.transition === TransitionCurl) 260f else Spring.StiffnessMediumLow
 
                         state.animationJob = scope.launch {
                             val anim = Animatable(state.pageOffset)
@@ -555,7 +557,7 @@ fun ImageViewer(
                                 target,
                                 initialVelocity = initialVelocity,
                                 animationSpec = spring(
-                                    stiffness = settleStiffness,
+                                    stiffness = Spring.StiffnessMediumLow,
                                     visibilityThreshold = 0.002f
                                 )
                             ) {

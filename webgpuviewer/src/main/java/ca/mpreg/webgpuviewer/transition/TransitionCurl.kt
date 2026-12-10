@@ -61,7 +61,7 @@ object TransitionCurl : Transition() {
     private const val AUTO_LIFT = 0.16f
 
     /** Subtle inward corner bias so grabbing near the top or bottom peels that corner first. */
-    private const val CORNER_BIAS = 0.14f
+    private const val CORNER_BIAS = 0.18f
 
     /** Paper for a face with nothing printed on it, when the page names no colour of its own. */
     private const val PAPER = 0xFFFAFAF7.toInt()
@@ -273,15 +273,11 @@ object TransitionCurl : Transition() {
                 } else {
                     val rDrag = abs(release).coerceIn(0f, 1f)
                     val tRelease = turnProgress(release, aIsPage1)
-                    val easedRelease = pace * tRelease + (1f - pace) * tRelease * tRelease
                     val envelope = when {
-                        t <= tRelease -> if (tRelease > 1e-4f) eased / max(easedRelease, 1e-4f) else 0f
-                        tRelease > 1e-4f && tRelease < 1f - 1e-4f -> {
-                            // Carry the hand's diagonal slope across the turn instead of snapping
-                            // the fold vertical mid-turn and letting the opposite corner take over.
+                        t <= tRelease -> if (tRelease > 1e-4f) t / tRelease else 0f
+                        tRelease < 1f - 1e-4f -> {
                             val u = (t - tRelease) / (1f - tRelease)
-                            val dxRelease = travel * easedRelease
-                            min(dxEdge / max(dxRelease, 1e-4f), 3f) * (1f - smoothstep(u))
+                            1f - u * u
                         }
                         else -> 0f
                     }
@@ -294,11 +290,11 @@ object TransitionCurl : Transition() {
             // the curl onto the opposite corner, clamped to the sheet's vertical span.
             val midY = (sy1 + sy2) * 0.5f
             dy = (dy + CORNER_BIAS * (midY - gy) * sin(PI * t).toFloat()).coerceIn(sy1 - gy, sy2 - gy)
+            // Damp fold tilt at small dx so vertical finger movement doesn't whip the corners,
+            // and tighten the cap near t = 0 so an outer corner can't strand past sx2.
+            dy *= dxEdge / (dxEdge + 0.25f * width)
             val span = if (dy < 0f) sy2 - gy else gy - sy1
-            // Damp fold tilt by the far corner's lever arm, and tighten the soft cap near t = 0
-            // so no outer corner can strand past sx2 as the sheet flattens.
-            dy *= dxEdge / (dxEdge + 0.25f * span)
-            val angleCap = 1.15f * dxEdge
+            val angleCap = 0.7f * dxEdge
             val edgeCap = if (span > 1e-4f) min(angleCap, dxEdge * dxEdge / (2f * span)) else angleCap
             val cap = edgeCap + (angleCap - edgeCap) * smoothstep(t / 0.2f)
             dy = if (cap > 1e-5f) cap * tanh(dy / cap) else 0f
@@ -332,11 +328,9 @@ object TransitionCurl : Transition() {
         }
         val nx = dx / dist
         val ny = dyc / dist
-        // Keep full roll volume until the cylinder reaches the spine, then unroll flat against it
-        // (pi * r <= remaining travel keeps the fold axis at or right of the hinge).
-        val remaining = max(travel - dxEdge, 0f)
+        // Rolled tightest never: large enough to read as paper, small enough to land flat.
         val radius = max(
-            min(min(RADIUS * max(width, 0.3f), dist * 0.22f), remaining / PI.toFloat()),
+            min(RADIUS * max(width, 0.3f), dist * 0.2f) * (1f - smoothstep((t - 0.8f) / 0.2f)),
             1e-4f,
         )
         val mx = (p0x + cx) * 0.5f
