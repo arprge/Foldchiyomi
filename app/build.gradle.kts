@@ -139,6 +139,9 @@ android {
 
     packaging {
         jniLibs {
+            if (targetAbi != null) {
+                useLegacyPackaging = true
+            }
             keepDebugSymbols += listOf(
                 "libandroidx.graphics.path",
                 "libarchive-jni",
