@@ -52,7 +52,7 @@ object TransitionCurl : Transition() {
     private const val UNIFORM_SIZE = 96
 
     /** Curl radius at its largest, as a fraction of the sheet's width. */
-    private const val RADIUS = 0.095f
+    private const val RADIUS = 0.085f
 
     /** How close to the top or bottom a grab counts as taking the corner itself. */
     private const val CORNER_SNAP = 0.14f
@@ -245,8 +245,6 @@ object TransitionCurl : Transition() {
         val sy1 = sheet.y1 * aspect
         val sy2 = sheet.y2 * aspect
         val width = sx2 - sx1
-        val sheetHeight = max(sy2 - sy1, 1e-4f)
-        val maxSlope = min(0.65f, 0.70f * width / sheetHeight)
 
         // Turned over is the outer edge mirrored across the hinge, two sheet widths off. A leaf of a
         // spread is about half the surface, so that is the finger's own travel; a single page
@@ -278,7 +276,7 @@ object TransitionCurl : Transition() {
                 // and tighten the cap near t = 0 so an outer corner can't strand past sx2.
                 dy *= dxEdgeAt / (dxEdgeAt + 0.25f * width)
                 val span = if (dy < 0f) sy2 - gy else gy - sy1
-                val angleCap = maxSlope * dxEdgeAt
+                val angleCap = 0.7f * dxEdgeAt
                 val edgeCap = if (span > 1e-4f) {
                     min(angleCap, dxEdgeAt * dxEdgeAt / (2f * span))
                 } else {
