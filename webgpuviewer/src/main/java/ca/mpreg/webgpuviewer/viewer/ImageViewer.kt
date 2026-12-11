@@ -557,7 +557,7 @@ fun ImageViewer(
                                 target,
                                 initialVelocity = initialVelocity,
                                 animationSpec = spring(
-                                    stiffness = Spring.StiffnessMediumLow,
+                                    stiffness = 360f,
                                     visibilityThreshold = 0.002f
                                 )
                             ) {
