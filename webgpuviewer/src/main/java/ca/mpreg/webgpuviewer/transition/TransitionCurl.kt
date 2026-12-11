@@ -274,7 +274,7 @@ object TransitionCurl : Transition() {
                     .coerceIn(sy1 - gy, sy2 - gy)
                 // Damp fold tilt at small dx so vertical finger movement doesn't whip the corners,
                 // and tighten the cap near t = 0 so an outer corner can't strand past sx2.
-                dy *= dxEdgeAt / (dxEdgeAt + 0.25f * width)
+                dy *= dxEdgeAt / (dxEdgeAt + 0.14f * width)
                 val span = if (dy < 0f) sy2 - gy else gy - sy1
                 val angleCap = 0.7f * dxEdgeAt
                 val edgeCap = if (span > 1e-4f) {
